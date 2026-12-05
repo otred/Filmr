@@ -33,9 +33,9 @@ data class StreamRankingFacts(
 
 private object StreamReleaseParser {
     private fun pattern(value: String) = NativePattern.compile(value, NativePattern.CASE_INSENSITIVE)
-    private fun token(value: String) = pattern("(?:^|[^a-z0-9])(?:$value)(?:\z|[^a-z0-9])")
+    private fun token(value: String) = pattern("(?:^|[^a-z0-9])(?:$value)(?:\\z|[^a-z0-9])")
 
-    private val resolution = pattern("(?:^|[^0-9])(2160|1440|1080|720|576|480|360)p?(?:\z|[^0-9])")
+    private val resolution = pattern("(?:^|[^0-9])(2160|1440|1080|720|576|480|360)p?(?:\\z|[^0-9])")
     private val uhd = token("4k|uhd")
     private val remux = token("remux")
     private val bluray = token("blu[ ._-]?ray|b[dr]rip|bdremux|b[dr]mv")
@@ -48,14 +48,14 @@ private object StreamReleaseParser {
     private val avc = token("avc|[xh][ ._-]?264|h264")
     private val av1 = token("av1")
     private val dv = token("dv|dovi|dolby[ ._-]?vision")
-    private val hdr = token("hdr|hdr10|hdr10plus|hdr10\+|hlg")
+    private val hdr = token("hdr|hdr10|hdr10plus|hdr10\\+|hlg")
     private val atmos = token("atmos")
     private val trueHd = token("true[ ._-]?hd")
     private val dtsHd = token("dts[ ._-]?(?:hd|x)")
-    private val ddp = token("ddp|e[ ._-]?ac3|dd\+")
+    private val ddp = token("ddp|e[ ._-]?ac3|dd\\+")
     private val aac = token("aac")
-    private val group = pattern("-((?:D-Z0N3)|[a-z0-9][a-z0-9._]{1,31})\z")
-    private val extension = pattern("\.(?:mkv|mp4|m2ts|ts|avi)\z")
+    private val group = pattern("-((?:D-Z0N3)|[a-z0-9][a-z0-9._]{1,31})\\z")
+    private val extension = pattern("\\.(?:mkv|mp4|m2ts|ts|avi)\\z")
 
     private val languagePatterns = linkedMapOf(
         "ar" to token("arabic|ara|ar|مترجم|مدبلج"),
