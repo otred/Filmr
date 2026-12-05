@@ -226,14 +226,15 @@ private fun HeroBannerSection(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "FILMR",
+FilmrLogoImage()
+                    text = "",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Black,
                     color = FilmrTheme.colors.Primary
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "TV",
+                    text = "",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = FilmrTheme.colors.TextSecondary

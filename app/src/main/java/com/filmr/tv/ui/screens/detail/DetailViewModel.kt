@@ -1,162 +1,95 @@
 package com.filmr.tv.ui.screens.detail
-
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import com.filmr.tv.core.addon.StremioAddonService
 import com.filmr.tv.core.plugin.PluginManager
-import com.filmr.tv.core.torrent.TorrentService
-import com.filmr.tv.core.torrent.TorrentState
+import com.filmr.tv.core.torrent.*
 import com.filmr.tv.data.local.AddonDataStore
-import com.filmr.tv.domain.model.AddonStreams
-import com.filmr.tv.domain.model.Meta
-import com.filmr.tv.domain.model.MetaPreview
-import com.filmr.tv.domain.model.Stream
-import com.filmr.tv.domain.model.Video
+import com.filmr.tv.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.URL
 import javax.inject.Inject
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.json.JSONObject
 data class DetailUiState(
-    val isLoadingMeta: Boolean = true,
-    val meta: Meta? = null,
-    val selectedSeason: Int = 1,
-    val selectedVideoId: String = "",
-    val isLoadingStreams: Boolean = false,
-    val streamGroups: List<AddonStreams> = emptyList(),
-    val activeSourceFilter: String = "ALL",
-    val torrentState: TorrentState = TorrentState.Idle,
-    val errorMessage: String? = null
+ val isLoadingMeta: Boolean = true, val meta: Meta? = null, val selectedSeason: Int = 1,
+ val selectedVideoId: String = "", val isLoadingStreams: Boolean = false,
+ val streamGroups: List<AddonStreams> = emptyList(), val activeSourceFilter: String = "ALL",
+ val torrentState: TorrentState = TorrentState.Idle, val errorMessage: String? = null
 )
-
 @HiltViewModel
 class DetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
-    private val addonDataStore: AddonDataStore,
-    private val stremioAddonService: StremioAddonService,
-    private val pluginManager: PluginManager,
-    private val torrentService: TorrentService
+ sh: SavedStateHandle, private val ds: AddonDataStore,
+ private val stremio: StremioAddonService, private val pm: PluginManager,
+ private val ts: TorrentService
 ) : ViewModel() {
-
-    val contentType: String = savedStateHandle["type"] ?: "movie"
-    val contentId: String = savedStateHandle["id"] ?: ""
-
-    private val _uiState = MutableStateFlow(DetailUiState())
-    val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
-
-    init {
-        observeTorrentState()
-        loadDetails()
+ val contentType: String = sh["type"] ?: "movie"
+ val contentId: String = sh["id"] ?: ""
+ private val _uiState = MutableStateFlow(DetailUiState())
+ val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
+ init {
+  viewModelScope.launch { ts.state.collect { t -> _uiState.update { it.copy(torrentState = t) } } }
+  loadDetails()
+ }
+  loadDetails()
+ }
+ fun loadDetails() {
+  viewModelScope.launch {
+   _uiState.update { it.copy(isLoadingMeta = true) }
+   val m = fetchRichMeta(contentType, contentId)
+   val vid = m.videos.firstOrNull { (it.season ?: 1) >= 1 }?.id ?: contentId
+   _uiState.update { it.copy(isLoadingMeta = false, meta = m, selectedVideoId = vid) }
+   loadStreamsForVideo(vid)
+  }
+ }
+ fun selectSeason(s: Int) {
+  _uiState.update { it.copy(selectedSeason = s) }
+  _uiState.value.meta?.videos?.firstOrNull { it.season == s }?.id?.let { selectEpisode(it) }
+ }
+ fun selectEpisode(id: String) { _uiState.update { it.copy(selectedVideoId = id) }; loadStreamsForVideo(id) }
+ fun setSourceFilter(f: String) { _uiState.update { it.copy(activeSourceFilter = f) } }
+ fun playTorrent(u: String, t: String, idx: Int? = null) = ts.startStream(u, t, idx)
+ fun stopTorrent() = ts.stopStream()
+ private suspend fun fetchRichMeta(type: String, id: String): Meta = withContext(Dispatchers.IO) {
+  for (u in listOf("https://v3-cinemeta.strem.io/meta/$type/$id.json", "https://cinemeta-live.strem.io/meta/$type/$id.json")) {
+   runCatching {
+    val o = JSONObject(URL(u).readText()).getJSONObject("meta")
+    val vids = mutableListOf<Video>()
+    o.optJSONArray("videos")?.let { a ->
+     for (i in 0 until a.length()) {
+      val v = a.getJSONObject(i)
+      vids.add(Video(v.optString("id"), v.optString("title", "الحلقة ${v.optInt("episode", i + 1)}"),
+       v.optInt("season", 1), v.optInt("episode", i + 1), v.optString("released"), v.optString("overview"), v.optString("thumbnail")))
+     }
     }
-
-    private fun observeTorrentState() {
-        viewModelScope.launch {
-            torrentService.state.collect { tState ->
-                _uiState.update { it.copy(torrentState = tState) }
-            }
-        }
-    }
-
-    private fun loadDetails() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingMeta = true) }
-            val addons = addonDataStore.addons.first()
-            val meta = stremioAddonService.fetchMeta(addons, contentType, contentId)
-                ?: Meta(id = contentId, type = contentType, name = contentId)
-
-            val seasons = meta.videos.mapNotNull { it.season }.filter { it > 0 }.distinct().sorted()
-            val initialSeason = seasons.firstOrNull() ?: 1
-            val initialVideo = if (contentType.equals("movie", ignoreCase = true)) {
-                contentId
-            } else {
-                meta.videos.firstOrNull { (it.season ?: 1) == initialSeason }?.id ?: contentId
-            }
-
-            _uiState.update {
-                it.copy(
-                    isLoadingMeta = false,
-                    meta = meta,
-                    selectedSeason = initialSeason,
-                    selectedVideoId = initialVideo
-                )
-            }
-            loadStreamsForVideo(initialVideo)
-        }
-    }
-
-    fun selectSeason(season: Int) {
-        val meta = _uiState.value.meta ?: return
-        val firstEp = meta.videos.firstOrNull { it.season == season }
-        _uiState.update {
-            it.copy(
-                selectedSeason = season,
-                selectedVideoId = firstEp?.id ?: it.selectedVideoId
-            )
-        }
-        if (firstEp != null) {
-            loadStreamsForVideo(firstEp.id)
-        }
-    }
-
-    fun selectEpisode(video: Video) {
-        _uiState.update { it.copy(selectedVideoId = video.id) }
-        loadStreamsForVideo(video.id)
-    }
-
-    fun setSourceFilter(filter: String) {
-        _uiState.update { it.copy(activeSourceFilter = filter) }
-    }
-
-    fun loadStreamsForVideo(videoId: String) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingStreams = true, streamGroups = emptyList(), errorMessage = null) }
-            val meta = _uiState.value.meta
-            val episodeObj = meta?.videos?.firstOrNull { it.id == videoId }
-            val addons = addonDataStore.addons.first()
-
-            val stremioDeferred = async {
-                stremioAddonService.fetchStreamsFromAllAddons(addons, contentType, videoId)
-            }
-            val pluginsDeferred = async {
-                pluginManager.queryEnabledPlugins(
-                    title = meta?.name ?: contentId,
-                    year = meta?.releaseInfo?.take(4),
-                    mediaType = contentType,
-                    videoId = videoId,
-                    season = episodeObj?.season,
-                    episode = episodeObj?.episode,
-                    imdbId = contentId.takeIf { it.startsWith("tt") }
-                )
-            }
-
-            val combined = stremioDeferred.await() + pluginsDeferred.await()
-            _uiState.update {
-                it.copy(
-                    isLoadingStreams = false,
-                    streamGroups = combined
-                )
-            }
-        }
-    }
-
-    suspend fun resolveStreamPlaybackUrl(stream: Stream): Result<String> = runCatching {
-        if (stream.isTorrent) {
-            val hashOrMagnet = stream.infoHash ?: stream.url
-                ?: throw IllegalArgumentException("Torrent stream has no infoHash or magnet link")
-            torrentService.startStream(
-                infoHashOrMagnet = hashOrMagnet,
-                fileIdx = stream.fileIdx,
-                trackers = stream.sources.filter { it.startsWith("tracker:") }.map { it.removePrefix("tracker:") }
-            )
-        } else {
-            stream.url ?: stream.externalUrl
-                ?: throw IllegalArgumentException("No playable URL in stream")
-        }
-    }
+    return@withContext Meta(id, type, o.optString("name", id), o.optString("poster"), o.optString("background"),
+     o.optString("logo"), o.optString("description"), o.optString("releaseInfo"), o.optString("imdbRating"),
+     o.optString("runtime"), videos = vids)
+   }
+  }
+  Meta(id, type, id)
+ }
+ private fun loadStreamsForVideo(vid: String) {
+  viewModelScope.launch {
+   _uiState.update { it.copy(isLoadingStreams = true, streamGroups = emptyList()) }
+   val title = _uiState.value.meta?.name?.takeIf { !it.startsWith("tt") } ?: vid
+   val defs = listOf("https://webstreamr.hayd.uk/manifest.json", "https://torrentio.strem.fun/manifest.json", "https://mediafusion.elfhosted.com/manifest.json")
+   val saved = runCatching { ds.addonsFlow.first().map { it.transportUrl } }.getOrDefault(emptyList())
+   val groups = withContext(Dispatchers.IO) {
+    val res = mutableListOf<AddonStreams>()
+    (saved + defs).distinct().map { url -> async { runCatching {
+     val b = url.removeSuffix("/manifest.json")
+     val arr = JSONObject(URL("$b/stream/$contentType/$vid.json").readText()).optJSONArray("streams") ?: return@runCatching
+     val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map { s ->
+      Stream(name = s.optString("name", "Stream"), title = s.optString("title", title),
+       url = s.optString("url").ifEmpty { null }, infoHash = s.optString("infoHash").ifEmpty { null })
+     }
+     if (list.isNotEmpty()) synchronized(res) { res.add(AddonStreams(b.substringAfter("//").substringBefore("/"), list)) }
+    } } }.awaitAll()
+    runCatching { val cs = pm.searchAndLoadStreams(title, contentType); if (cs.isNotEmpty()) res.add(AddonStreams("CloudStream", cs)) }
+    res
+   }
+   _uiState.update { it.copy(isLoadingStreams = false, streamGroups = groups) }
+  }
+ }
 }
