@@ -56,13 +56,10 @@ class DetailViewModel @Inject constructor(
     o.optJSONArray("videos")?.let { a ->
      for (i in 0 until a.length()) {
       val v = a.getJSONObject(i)
-      vids.add(Video(v.optString("id"), v.optString("title", "الحلقة ${v.optInt("episode", i + 1)}"),
-       v.optInt("season", 1), v.optInt("episode", i + 1), v.optString("released"), v.optString("overview"), v.optString("thumbnail")))
+      vids.add(Video(v.optString("id"), v.optString("title", "الحلقة ${v.optInt("episode", i + 1)}"), v.optInt("season", 1), v.optInt("episode", i + 1), v.optString("released"), v.optString("overview"), v.optString("thumbnail")))
      }
     }
-    return@withContext Meta(id, type, o.optString("name", id), o.optString("poster"), o.optString("background"),
-     o.optString("logo"), o.optString("description"), o.optString("releaseInfo"), o.optString("imdbRating"),
-     o.optString("runtime"), videos = vids)
+    return@withContext Meta(id, type, o.optString("name", id), o.optString("poster"), o.optString("background"), o.optString("logo"), o.optString("description"), o.optString("releaseInfo"), o.optString("imdbRating"), o.optString("runtime"), videos = vids)
    }
   }
   Meta(id, type, id)
@@ -79,8 +76,7 @@ class DetailViewModel @Inject constructor(
      val b = url.removeSuffix("/manifest.json")
      val arr = JSONObject(URL("$b/stream/$contentType/$vid.json").readText()).optJSONArray("streams") ?: return@runCatching
      val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map { s ->
-      Stream(name = s.optString("name", "Stream"), title = s.optString("title", title),
-       url = s.optString("url").ifEmpty { null }, infoHash = s.optString("infoHash").ifEmpty { null })
+      Stream(name = s.optString("name", "Stream"), title = s.optString("title", title), url = s.optString("url").ifEmpty { null }, infoHash = s.optString("infoHash").ifEmpty { null })
      }
      if (list.isNotEmpty()) synchronized(res) { res.add(AddonStreams(b.substringAfter("//").substringBefore("/"), list)) }
     } } }.awaitAll()
