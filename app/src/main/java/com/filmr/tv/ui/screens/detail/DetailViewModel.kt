@@ -100,3 +100,39 @@ class DetailViewModel @Inject constructor(
         _uiState.update { it.copy(isLoadingStreams = false, streamGroups = groups) }
     } }
 }
+    private suspend fun fetchRichMeta(type: String, id: String): Meta = withContext(Dispatchers.IO) {
+        for (u in listOf("https://v3-cinemeta.strem.io/meta/$type/$id.json", "https://cinemeta-live.strem.io/meta/$type/$id.json")) {
+            runCatching {
+                val o = JSONObject(URL(u).readText()).getJSONObject("meta")
+                val vids = mutableListOf<Video>()
+                o.optJSONArray("videos")?.let { a -> for (i in 0 until a.length()) { val v = a.getJSONObject(i)
+                    vids.add(Video(id = v.optString("id"), title = v.optString("title", "الحلقة ${v.optInt("episode", i + 1)}"), season = v.optInt("season", 1), episode = v.optInt("episode", i + 1)))
+                } }
+                return@withContext Meta(id = id, type = type, name = o.optString("name", id), poster = o.optString("poster").ifEmpty { null }, background = o.optString("background").ifEmpty { null }, logo = o.optString("logo").ifEmpty { null }, description = o.optString("description").ifEmpty { null }, releaseInfo = o.optString("releaseInfo").ifEmpty { null }, imdbRating = o.optString("imdbRating").ifEmpty { null }, runtime = o.optString("runtime").ifEmpty { null }, videos = vids)
+            }
+        }
+        Meta(id = id, type = type, name = id)
+    }
+    private fun loadStreamsForVideo(vid: String) { viewModelScope.launch {
+        _uiState.update { it.copy(isLoadingStreams = true, streamGroups = emptyList()) }
+        val meta = _uiState.value.meta; val title = meta?.name?.takeIf { !it.startsWith("tt") } ?: vid; val ep = meta?.videos?.firstOrNull { it.id == vid }
+        val defs = listOf("https://webstreamr.hayd.uk/manifest.json", "https://torrentio.strem.fun/manifest.json", "https://mediafusion.elfhosted.com/manifest.json")
+        val groups = withContext(Dispatchers.IO) {
+            val res = mutableListOf<AddonStreams>()
+            defs.map { url -> async { runCatching {
+                val b = url.removeSuffix("/manifest.json"); val lbl = b.substringAfter("//").substringBefore(".")
+                val arr = JSONObject(URL("$b/stream/$contentType/$vid.json").readText()).optJSONArray("streams") ?: return@runCatching
+                val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map { s ->
+                    val h = s.optString("infoHash").ifEmpty { null }; val u = s.optString("url").ifEmpty { null }
+                    val tor = h != null || (u?.startsWith("magnet:", true) == true)
+                    val src = mutableListOf<String>(); s.optJSONArray("sources")?.let { sa -> for (j in 0 until sa.length()) src.add(sa.getString(j)) }
+                    Stream(name = s.optString("name").ifEmpty { null }, title = s.optString("title").ifEmpty { null }, description = s.optString("description").ifEmpty { null }, url = u, infoHash = h, fileIdx = if (s.has("fileIdx")) s.optInt("fileIdx") else null, sources = src, addonName = lbl, sourceType = if (tor) StreamSourceType.TORRENT_P2P else StreamSourceType.STREMIO_HTTP)
+                }
+                if (list.isNotEmpty()) synchronized(res) { res.add(AddonStreams(addonName = lbl, addonLogo = null, sourceType = if (list.any { it.isTorrent }) StreamSourceType.TORRENT_P2P else StreamSourceType.STREMIO_HTTP, streams = list)) }
+            } } }.awaitAll()
+            runCatching { val pg = pm.queryEnabledPlugins(title = title, year = meta?.releaseInfo?.take(4), mediaType = contentType, videoId = vid, season = ep?.season, episode = ep?.episode, imdbId = contentId.takeIf { it.startsWith("tt") }); if (pg.isNotEmpty()) res.addAll(pg) }
+            res
+        }
+        _uiState.update { it.copy(isLoadingStreams = false, streamGroups = groups) }
+    } }
+}
