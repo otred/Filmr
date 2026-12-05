@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Filmr TV</string>
+    <string name="error_unknown">حدث خطأ غير متوقع</string>
+    <string name="error_network_required">يرجى الاتصال بشبكة Wi-Fi</string>
+    <string name="player_no_external_player">لا يوجد مشغل فيديو خارجي مثبت على الجهاز</string>
+</resources>
