@@ -92,4 +92,3 @@ class DetailViewModel @Inject constructor(
    _uiState.update { it.copy(isLoadingStreams = false, streamGroups = groups) }
   }
  }
-}
