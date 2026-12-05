@@ -30,7 +30,7 @@ class DetailViewModel @Inject constructor(
  init {
   viewModelScope.launch { ts.state.collect { t -> _uiState.update { it.copy(torrentState = t) } }
   loadDetails()
-  loadDetails()
+ }
  fun loadDetails() {
   viewModelScope.launch {
    _uiState.update { it.copy(isLoadingMeta = true) }
@@ -90,4 +90,3 @@ class DetailViewModel @Inject constructor(
    _uiState.update { it.copy(isLoadingStreams = false, streamGroups = groups) }
   }
  }
-}
