@@ -226,6 +226,7 @@ private fun HeroBannerSection(
         ) {
 FilmrLogoImage()
             Row(verticalAlignment = Alignment.CenterVertically) {
+FilmrLogoImage()
                 Text(
 FilmrLogoImage()
                     text = "",
